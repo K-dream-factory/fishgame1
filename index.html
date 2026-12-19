@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>물고기 키우기</title>
+<style>
+:root{--ink:#103b54;--blue:#1479b8;--blue-dark:#0f5e91;--panel:#fff;--line:#b7eaf4}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%}body{font-family:"Trebuchet MS","Noto Sans KR",system-ui,sans-serif;background:linear-gradient(#d8f9ff,#82d7eb);color:var(--ink);display:grid;place-items:center;padding:18px}.game-card{width:min(980px,100%);background:rgba(255,255,255,.94);border:4px solid #fff;border-radius:28px;box-shadow:0 12px 0 rgba(16,59,84,.14);overflow:hidden}header{padding:18px 22px 14px;display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}h1{margin:0;font-size:clamp(28px,5vw,46px);letter-spacing:-1px}.stats{display:flex;gap:10px;flex-wrap:wrap}.stat{background:#f5fcff;border:3px solid var(--line);border-radius:16px;padding:7px 13px;font-size:clamp(18px,3vw,25px);font-weight:800;white-space:nowrap}.stat strong{color:var(--blue)}.arena-wrap{padding:0 16px 16px}canvas{display:block;width:100%;aspect-ratio:16/9;border-radius:22px;background:#58c5df;border:4px solid #6fcde0;touch-action:none;cursor:crosshair}.controls{padding:0 22px 22px;display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}.hint{font-size:18px;font-weight:700}button{border:0;border-radius:15px;background:var(--blue);color:#fff;font:inherit;font-size:22px;font-weight:900;padding:12px 22px;cursor:pointer;box-shadow:0 5px 0 var(--blue-dark)}button:active{transform:translateY(4px);box-shadow:0 1px 0 var(--blue-dark)}.overlay{position:fixed;inset:0;display:grid;place-items:center;background:rgba(16,59,84,.35);padding:20px}.overlay[hidden]{display:none}.modal{background:var(--panel);border:5px solid var(--line);border-radius:24px;padding:28px;text-align:center;max-width:420px;width:100%}.modal h2{margin:0 0 10px;font-size:34px}.modal p{font-size:22px;margin:8px 0 20px;font-weight:700}@media(max-width:560px){body{padding:8px}.game-card{border-radius:20px}header{padding:14px}.arena-wrap{padding:0 10px 10px}.controls{padding:0 14px 16px}.hint{font-size:15px}button{width:100%}}
+</style>
+</head>
+<body>
+<main class="game-card"><header><h1>🐠 물고기 키우기</h1><div class="stats" aria-live="polite"><div class="stat">점수 <strong id="score">0</strong></div><div class="stat">크기 <strong id="size">1</strong></div></div></header><div class="arena-wrap"><canvas id="game" aria-label="물고기 키우기 게임"></canvas></div><div class="controls"><div class="hint">⬅️ ➡️ ⬆️ ⬇️ 방향키 또는 화면을 눌러 움직여요!</div><button id="restart" type="button">다시 하기</button></div></main>
+<div class="overlay" id="gameOver" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="overTitle"><h2 id="overTitle">앗, 잡혔어요!</h2><p>최종 점수: <span id="finalScore">0</span>점</p><button id="again" type="button">다시 하기</button></section></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),scoreEl=document.getElementById('score'),sizeEl=document.getElementById('size'),overlay=document.getElementById('gameOver'),finalScore=document.getElementById('finalScore'),restart=document.getElementById('restart'),again=document.getElementById('again');
+const keys={};let W=800,H=450,dpr=1,last=0,raf=0,running=true,score=0,growth=1,fish,food,nets=[],sharks=[],bubbles=[],plants=[],rocks=[],tinyFish=[];
+const rand=(a,b)=>a+Math.random()*(b-a);const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=Math.max(320,r.width);H=Math.max(190,r.height);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0)}
+function makeFood(){return{x:rand(70,W-70),y:rand(70,H-100),r:9,bob:rand(0,6.2)}}
+function reset(){score=0;growth=1;running=true;overlay.hidden=true;fish={x:W*.24,y:H*.52,r:24,speed:235,face:1};food=makeFood();nets=[];sharks=[];for(let i=0;i<1;i++) addNet();bubbles=Array.from({length:22},()=>({x:rand(5,W-5),y:rand(0,H),r:rand(2,6),s:rand(10,30),phase:rand(0,6)}));plants=Array.from({length:14},(_,i)=>({x:(i+.35)*W/14+rand(-12,12),h:rand(25,70),color:Math.random()>.5?'#168f87':'#277b72'}));rocks=Array.from({length:9},()=>({x:rand(0,W),y:H-rand(12,30),rx:rand(18,42),ry:rand(9,22)}));tinyFish=Array.from({length:7},()=>({x:rand(0,W),y:rand(70,H-90),s:rand(.5,1.1),v:rand(10,28),phase:rand(0,6)}));updateHud()}
+function addNet(){nets.push({x:rand(60,W-60),y:rand(70,H-90),r:29,vx:rand(70,125)*(Math.random()<.5?-1:1),vy:rand(45,90)*(Math.random()<.5?-1:1),angle:rand(0,6.2),spin:rand(-1.3,1.3)})}
+function addShark(){sharks.push({x:rand(W*.5,W+80),y:rand(80,H-110),r:27,vx:rand(45,75),wave:rand(0,6.2)})}
+function updateHazards(){const wantedNets=1+Math.floor(score/50),wantedSharks=Math.floor(score/100);while(nets.length<wantedNets)addNet();while(sharks.length<wantedSharks)addShark()}
+function update(dt){if(!running)return;let dx=0,dy=0;if(keys.ArrowLeft)dx--;if(keys.ArrowRight)dx++;if(keys.ArrowUp)dy--;if(keys.ArrowDown)dy++;if(dx||dy){const d=Math.hypot(dx,dy)||1;fish.x+=dx/d*fish.speed*dt;fish.y+=dy/d*fish.speed*dt;if(dx)fish.face=dx>0?1:-1}fish.x=clamp(fish.x,fish.r+8,W-fish.r-8);fish.y=clamp(fish.y,fish.r+10,H-fish.r-55);
+for(const b of bubbles){b.y-=b.s*dt;b.x+=Math.sin(b.phase+b.y*.02)*dt*5;if(b.y<-10){b.y=H+10;b.x=rand(0,W)}}for(const p of plants)p.x+=Math.sin(performance.now()*.001+p.h)*.01;
+for(const n of nets){n.x+=n.vx*dt;n.y+=n.vy*dt;n.angle+=n.spin*dt;if(n.x<38||n.x>W-38)n.vx*=-1;if(n.y<48||n.y>H-65)n.vy*=-1;if(Math.hypot(fish.x-n.x,fish.y-n.y)<fish.r+n.r-7)endGame()}
+for(const s of sharks){s.x-=s.vx*dt;s.y+=Math.sin(s.wave+performance.now()*.002)*dt*15;if(s.x<-90){s.x=W+80;s.y=rand(80,H-110)}if(Math.hypot(fish.x-s.x,fish.y-s.y)<fish.r+s.r-9)endGame()}
+for(const t of tinyFish){t.x+=t.v*dt*t.s;if(t.x>W+30)t.x=-30}
+food.bob+=dt*3;if(Math.hypot(fish.x-food.x,fish.y-(food.y+Math.sin(food.bob)*4))<fish.r+food.r){score+=10;growth=Math.min(3.8,1+score/160);fish.r=24*growth;food=makeFood();updateHazards();updateHud()}}
+function updateHud(){scoreEl.textContent=score;sizeEl.textContent=growth.toFixed(1);}
+function endGame(){if(!running)return;running=false;finalScore.textContent=score;overlay.hidden=false}
+function drawBackground(){const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#b9f5ff');g.addColorStop(.48,'#5ac7df');g.addColorStop(1,'#168eaa');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.save();ctx.globalAlpha=.16;ctx.fillStyle='#fff';for(let i=-2;i<9;i++){ctx.beginPath();ctx.moveTo(i*150,0);ctx.lineTo(i*150+70,0);ctx.lineTo(i*150+190,H*.7);ctx.lineTo(i*150+100,H*.7);ctx.closePath();ctx.fill()}ctx.restore();ctx.fillStyle='rgba(255,255,255,.55)';for(const b of bubbles){ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.strokeStyle='rgba(255,255,255,.65)';ctx.lineWidth=1.5;ctx.stroke()}for(const t of tinyFish){ctx.save();ctx.translate(t.x,t.y);ctx.scale(t.s,t.s);ctx.fillStyle='rgba(29,111,147,.28)';ctx.beginPath();ctx.ellipse(0,0,13,6,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(-20,-7);ctx.lineTo(-20,7);ctx.closePath();ctx.fill();ctx.restore()}ctx.fillStyle='#183f52';for(const r of rocks){ctx.beginPath();ctx.ellipse(r.x,r.y,r.rx,r.ry,0,Math.PI,Math.PI*2);ctx.fill()}for(const p of plants){ctx.strokeStyle=p.color;ctx.lineWidth=5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(p.x,H);ctx.bezierCurveTo(p.x-12,H-p.h*.35,p.x+12,H-p.h*.65,p.x,H-p.h);ctx.stroke();ctx.beginPath();ctx.moveTo(p.x+4,H);ctx.bezierCurveTo(p.x+18,H-p.h*.3,p.x-5,H-p.h*.55,p.x+10,H-p.h*.78);ctx.stroke()}}
+function drawFish(){
+const r=fish.r,x=fish.x,y=fish.y,f=fish.face;
+ctx.save();ctx.translate(x,y);ctx.scale(f,1);
+ctx.shadowColor='rgba(17,71,91,.22)';ctx.shadowBlur=7;ctx.shadowOffsetY=4;
+const body=ctx.createRadialGradient(r*.28,-r*.28,r*.1,0,0,r*1.2);
+body.addColorStop(0,'#ffe58a');body.addColorStop(.48,'#ffc34f');body.addColorStop(1,'#ee793d');
+ctx.fillStyle=body;
+ctx.beginPath();
+ctx.moveTo(-r*.72,0);
+ctx.bezierCurveTo(-r*.7,-r*.62,-r*.18,-r*.88,r*.42,-r*.63);
+ctx.bezierCurveTo(r*.84,-r*.45,r*1.02,-r*.12,r*1.02,0);
+ctx.bezierCurveTo(r*1.02,r*.12,r*.84,r*.45,r*.42,r*.63);
+ctx.bezierCurveTo(-r*.18,r*.88,-r*.7,r*.62,-r*.72,0);
+ctx.closePath();ctx.fill();
+ctx.shadowColor='transparent';
+// 둥글고 부드러운 꼬리
+ctx.fillStyle='#e96c3d';
+ctx.beginPath();
+ctx.moveTo(-r*.55,-r*.08);
+ctx.bezierCurveTo(-r*.92,-r*.22,-r*1.12,-r*.68,-r*1.28,-r*.57);
+ctx.bezierCurveTo(-r*1.42,-r*.46,-r*1.22,-r*.08,-r*.98,0);
+ctx.bezierCurveTo(-r*1.22,r*.08,-r*1.42,r*.46,-r*1.28,r*.57);
+ctx.bezierCurveTo(-r*1.12,r*.68,-r*.92,r*.22,-r*.55,r*.08);
+ctx.quadraticCurveTo(-r*.72,0,-r*.55,-r*.08);ctx.fill();
+// 등지느러미와 배지느러미
+ctx.fillStyle='#ef8240';
+ctx.beginPath();ctx.moveTo(-r*.05,-r*.56);ctx.bezierCurveTo(r*.08,-r*.92,r*.38,-r*.96,r*.5,-r*.52);ctx.bezierCurveTo(r*.26,-r*.42,r*.08,-r*.42,-r*.05,-r*.56);ctx.fill();
+ctx.beginPath();ctx.moveTo(-r*.02,r*.52);ctx.bezierCurveTo(r*.12,r*.82,r*.38,r*.84,r*.5,r*.48);ctx.bezierCurveTo(r*.28,r*.39,r*.1,r*.4,-r*.02,r*.52);ctx.fill();
+// 아가미와 몸의 무늬
+ctx.strokeStyle='rgba(176,82,45,.62)';ctx.lineWidth=Math.max(1.5,r*.07);ctx.beginPath();ctx.arc(r*.38,0,r*.35,Math.PI*.48,Math.PI*1.52);ctx.stroke();
+ctx.strokeStyle='rgba(255,240,160,.72)';ctx.lineWidth=Math.max(1,r*.055);for(let i=-.18;i<=.28;i+=.18){ctx.beginPath();ctx.moveTo(-r*.28+r*i,-r*.47);ctx.quadraticCurveTo(-r*.08+r*i,0,-r*.28+r*i,r*.47);ctx.stroke()}
+// 가슴지느러미
+ctx.fillStyle='#e9793c';ctx.beginPath();ctx.moveTo(r*.2,r*.22);ctx.bezierCurveTo(r*.03,r*.45,r*.12,r*.62,r*.42,r*.46);ctx.bezierCurveTo(r*.34,r*.35,r*.29,r*.27,r*.2,r*.22);ctx.fill();
+// 눈, 하이라이트, 작은 입
+ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(r*.67,-r*.23,r*.17,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#173b4b';ctx.beginPath();ctx.arc(r*.71,-r*.23,r*.085,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(r*.74,-r*.28,r*.03,0,Math.PI*2);ctx.fill();
+ctx.strokeStyle='#a94b35';ctx.lineWidth=Math.max(1.2,r*.045);ctx.beginPath();ctx.arc(r*.91,r*.05,r*.1,-.35,.65);ctx.stroke();
+ctx.restore();}
+function drawNet(n){ctx.save();ctx.translate(n.x,n.y);ctx.rotate(n.angle);ctx.strokeStyle='#315268';ctx.lineWidth=8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(34,38);ctx.stroke();ctx.strokeStyle='#eefaff';ctx.lineWidth=5;ctx.fillStyle='rgba(255,255,255,.38)';ctx.beginPath();ctx.arc(-5,-16,29,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.strokeStyle='#9acbd8';ctx.lineWidth=2;for(let i=-18;i<=18;i+=9){ctx.beginPath();ctx.moveTo(i,-38);ctx.lineTo(i/2,-2);ctx.stroke();ctx.beginPath();ctx.moveTo(-34,i-4);ctx.lineTo(24,i+12);ctx.stroke()}ctx.restore()}
+function drawShark(s){ctx.save();ctx.translate(s.x,s.y);ctx.scale(-1,1);ctx.fillStyle='#687d91';ctx.beginPath();ctx.ellipse(0,0,34,15,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(-25,-5);ctx.lineTo(-48,-20);ctx.lineTo(-39,2);ctx.lineTo(-52,15);ctx.lineTo(-20,8);ctx.closePath();ctx.fill();ctx.beginPath();ctx.moveTo(3,-11);ctx.lineTo(12,-30);ctx.lineTo(20,-9);ctx.closePath();ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(20,-4,3,0,Math.PI*2);ctx.fill();ctx.fillStyle='#213d4d';ctx.beginPath();ctx.arc(21,-4,1.5,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#355568';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(9,8);ctx.quadraticCurveTo(22,12,29,7);ctx.stroke();ctx.restore()}
+function draw(){ctx.clearRect(0,0,W,H);drawBackground();const fy=food.y+Math.sin(food.bob)*4;ctx.fillStyle='#f0a62f';ctx.beginPath();ctx.arc(food.x,fy,food.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff4bd';ctx.beginPath();ctx.arc(food.x-3,fy-3,3,0,Math.PI*2);ctx.fill();for(const s of sharks)drawShark(s);for(const n of nets)drawNet(n);drawFish();if(!running){ctx.fillStyle='rgba(255,255,255,.18)';ctx.fillRect(0,0,W,H)}}
+function loop(t){const dt=Math.min(.035,(t-last)/1000||0);last=t;update(dt);draw();raf=requestAnimationFrame(loop)}
+window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key]=true});window.addEventListener('keyup',e=>keys[e.key]=false);
+function pointerMove(e){if(!running)return;const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,dx=x-fish.x,dy=y-fish.y;if(Math.hypot(dx,dy)>8){keys.ArrowRight=dx>0;keys.ArrowLeft=dx<0;keys.ArrowDown=dy>0;keys.ArrowUp=dy<0}}
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointerMove(e)});canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',()=>['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].forEach(k=>keys[k]=false));restart.addEventListener('click',reset);again.addEventListener('click',reset);window.addEventListener('resize',resize);resize();reset();raf=requestAnimationFrame(loop);
+})();
+</script></body></html>
